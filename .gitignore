@@ -1,0 +1,18 @@
+# Maxfiy fayllar — GitHub'ga yuborilmaydi
+config.py
+.env
+settings.json
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Loglar va vaqtinchalik fayllar
+*.log
+bot.py.bak
+voice_cache/
+*.mp3
+*.tmp
