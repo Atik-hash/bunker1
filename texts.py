@@ -108,6 +108,10 @@ TEXTS: dict[str, tuple[str, str]] = {
         "⚠️ Bu guruhda o'yin davom etmoqda.\nYangi o'yin uchun avval <code>/endgame</code> yuboring.",
         "⚠️ В этой группе уже идёт игра.\nЧтобы начать новую, сначала отправьте <code>/endgame</code>.",
     ),
+    "old_game_closed": _bi(
+        "♻️ Eski o'yin yopildi. Yangi o'yin boshlanadi.",
+        "♻️ Старая игра закрыта. Начинается новая игра.",
+    ),
     "lobby": _bi(
         "🎮 <b>YANGI O'YIN OCHILDI</b>\n"
         "━━━━━━━━━━━━━━━━━━\n"

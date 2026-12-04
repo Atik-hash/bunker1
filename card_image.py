@@ -201,117 +201,188 @@ def _portrait_labels(traits: dict, lang: str) -> str:
     return "  •  ".join(parts)
 
 
+def _blend(c1: tuple, c2: tuple, t: float) -> tuple:
+    return tuple(int(c1[i] + (c2[i] - c1[i]) * t) for i in range(4))
+
+
 def _draw_person(draw: ImageDraw.ImageDraw, card: dict, lang: str) -> None:
-    """Kartaga qarab jins, nogironlik va kasbni aks ettiruvchi oddiy portret chizadi."""
+    """Kartaga qarab jins, nogironlik va kasbni aks ettiruvchi portret chizadi."""
     traits = _card_traits(card)
     cx = WIDTH // 2
     top = PORTRAIT_TOP
     bottom = PORTRAIT_BOTTOM
-    ground = bottom - 40
+    ground = bottom - 34
 
-    skin = (232, 186, 148, 255)
-    hair = (58, 42, 38, 255)
-    dark = (31, 44, 64, 255)
-    steel = (168, 183, 205, 255)
+    skin = (236, 194, 156, 255)
+    skin_shadow = (206, 156, 120, 255)
+    hair = (54, 40, 34, 255) if not traits["female"] else (74, 46, 38, 255)
+    dark = (28, 38, 56, 255)
+    steel = (176, 190, 210, 255)
     gold = (255, 209, 102, 255)
+    shadow = (10, 14, 24, 90)
 
     role_colors = {
-        "soldier": ((82, 104, 66, 255), (54, 72, 44, 255)),
-        "gardener": ((96, 132, 78, 255), (62, 92, 52, 255)),
-        "doctor": ((228, 238, 248, 255), (190, 205, 222, 255)),
-        "chef": ((238, 240, 246, 255), (198, 206, 220, 255)),
-        "builder": ((224, 166, 62, 255), (176, 122, 38, 255)),
-        "firefighter": ((178, 62, 54, 255), (128, 40, 34, 255)),
-        "police": ((58, 86, 142, 255), (38, 60, 104, 255)),
-        "civil": ((88, 106, 146, 255), (58, 74, 108, 255)),
+        "soldier": ((88, 112, 72, 255), (56, 76, 48, 255), (72, 94, 60, 255)),
+        "gardener": ((112, 150, 86, 255), (70, 104, 58, 255), (88, 122, 68, 255)),
+        "doctor": ((236, 242, 248, 255), (196, 214, 232, 255), (220, 232, 244, 255)),
+        "chef": ((244, 246, 250, 255), (204, 212, 224, 255), (226, 232, 240, 255)),
+        "builder": ((232, 174, 62, 255), (176, 122, 40, 255), (206, 150, 52, 255)),
+        "firefighter": ((188, 66, 56, 255), (128, 42, 36, 255), (160, 54, 46, 255)),
+        "police": ((62, 92, 150, 255), (40, 62, 108, 255), (52, 78, 130, 255)),
+        "civil": ((96, 116, 156, 255), (62, 80, 118, 255), (80, 100, 138, 255)),
     }
-    coat, sleeves = role_colors[traits["role"]]
+    coat, coat_dark, sleeves = role_colors[traits["role"]]
 
-    # Orqa fon: yumaloq yorug'lik va yer chizig'i.
-    draw.ellipse((cx - 150, top + 20, cx + 150, bottom - 22), fill=(70, 190, 255, 18))
-    draw.line((MARGIN + 30, ground, WIDTH - MARGIN - 30, ground), fill=(120, 140, 170, 110), width=3)
+    # Fon yorug'ligi va soyalar.
+    draw.ellipse((cx - 170, top + 8, cx + 170, bottom - 8), fill=(92, 170, 255, 16))
+    draw.ellipse((cx - 120, top + 18, cx + 120, bottom - 36), fill=(255, 214, 140, 12))
+    draw.ellipse((cx - 95, ground - 8, cx + 95, ground + 18), fill=shadow)
+    draw.line((MARGIN + 30, ground, WIDTH - MARGIN - 30, ground), fill=(120, 140, 170, 120), width=3)
 
-    # Soch va bosh.
+    # Soch (orqa qatlam).
     if traits["female"]:
-        draw.ellipse((cx - 46, top + 32, cx + 46, top + 130), fill=hair)
-        draw.rounded_rectangle((cx - 46, top + 78, cx - 26, top + 132), radius=9, fill=hair)
-        draw.rounded_rectangle((cx + 26, top + 78, cx + 46, top + 132), radius=9, fill=hair)
+        draw.ellipse((cx - 52, top + 24, cx + 52, top + 136), fill=hair)
+        draw.rounded_rectangle((cx - 56, top + 74, cx - 24, top + 150), radius=14, fill=hair)
+        draw.rounded_rectangle((cx + 24, top + 74, cx + 56, top + 150), radius=14, fill=hair)
     else:
-        draw.rounded_rectangle((cx - 37, top + 30, cx + 37, top + 72), radius=14, fill=hair)
-    draw.ellipse((cx - 33, top + 46, cx + 33, top + 112), fill=skin, outline=(173, 128, 96, 255), width=2)
-    draw.ellipse((cx - 14, top + 72, cx - 9, top + 77), fill=dark)
-    draw.ellipse((cx + 9, top + 72, cx + 14, top + 77), fill=dark)
-    draw.line((cx - 9, top + 94, cx + 9, top + 94), fill=(150, 92, 82, 255), width=2)
+        draw.ellipse((cx - 40, top + 28, cx + 40, top + 78), fill=hair)
 
-    # Bo'yin va kiyim.
-    draw.rectangle((cx - 11, top + 108, cx + 11, top + 130), fill=skin)
-    shape = [
-        (cx - 60, top + 126),
-        (cx + 60, top + 126),
-        (cx + 68 if not traits["female"] else cx + 52, top + 222),
-        (cx - 68 if not traits["female"] else cx - 52, top + 222),
+    # Bo'yin.
+    draw.rounded_rectangle((cx - 16, top + 104, cx + 16, top + 136), radius=8, fill=skin_shadow)
+    draw.rounded_rectangle((cx - 14, top + 102, cx + 14, top + 132), radius=8, fill=skin)
+
+    # Yuz.
+    draw.ellipse((cx - 38, top + 40, cx + 38, top + 116), fill=skin, outline=(176, 132, 104, 255), width=2)
+    draw.arc((cx - 30, top + 48, cx + 30, top + 108), 20, 160, fill=(255, 236, 220, 120), width=2)
+    # Qoshlar, ko'zlar, burun, lab.
+    draw.line((cx - 22, top + 70, cx - 10, top + 66), fill=(86, 62, 52, 255), width=3)
+    draw.line((cx + 10, top + 66, cx + 22, top + 70), fill=(86, 62, 52, 255), width=3)
+    for ex in (-14, 14):
+        draw.ellipse((cx + ex - 5, top + 74, cx + ex + 5, top + 82), fill=(252, 252, 252, 255))
+        draw.ellipse((cx + ex - 2, top + 76, cx + ex + 2, top + 80), fill=(48, 70, 92, 255))
+    draw.line((cx, top + 78, cx - 3, top + 92), fill=(178, 132, 108, 255), width=2)
+    draw.arc((cx - 10, top + 90, cx + 10, top + 104), 20, 160, fill=(156, 86, 82, 255), width=2)
+    if traits["female"]:
+        draw.arc((cx - 11, top + 94, cx + 11, top + 104), 200, 340, fill=(196, 96, 112, 255), width=2)
+
+    # Kiyim tanasi.
+    shoulder = 66
+    waist = 54 if traits["female"] else 72
+    hip = 58 if traits["female"] else 68
+    body_top = top + 128
+    body_bottom = top + 228
+    torso = [
+        (cx - shoulder, body_top),
+        (cx + shoulder, body_top),
+        (cx + waist, body_top + 38),
+        (cx + hip, body_bottom),
+        (cx - hip, body_bottom),
+        (cx - waist, body_top + 38),
     ]
-    draw.polygon(shape, fill=coat, outline=steel)
+    draw.polygon(torso, fill=coat, outline=steel)
+    # Yaka/soyalar.
+    draw.polygon([(cx, body_top + 8), (cx - 18, body_top), (cx + 18, body_top)], fill=coat_dark)
+    draw.line((cx, body_top + 10, cx, body_bottom - 8), fill=(255, 255, 255, 28), width=2)
+    draw.line((cx - waist + 8, body_top + 42, cx - hip + 8, body_bottom), fill=(0, 0, 0, 28), width=2)
 
-    # Qo'llar: yo'q bo'lsa faqat qisqa yeng, bor bo'lsa asbob ushlaydi.
-    arm_end_left = top + 160 if traits["no_arm"] else top + 204
-    draw.line((cx - 54, top + 142, cx - 84, arm_end_left), fill=sleeves, width=17)
-    if not traits["no_arm"]:
-        draw.ellipse((cx - 94, arm_end_left - 8, cx - 74, arm_end_left + 12), fill=skin)
-    draw.line((cx + 54, top + 142, cx + 86, top + 204), fill=sleeves, width=17)
-    draw.ellipse((cx + 76, top + 196, cx + 96, top + 216), fill=skin)
+    # Qo'llar.
+    def draw_arm(side: int, missing: bool) -> None:
+        # side: -1 left, +1 right
+        sx = cx + side * 56
+        sy = body_top + 14
+        ex = cx + side * (88 if not missing else 72)
+        ey = body_top + (88 if not missing else 34)
+        mx = cx + side * 74
+        my = body_top + 44
+        draw.line((sx, sy, mx, my), fill=sleeves, width=20)
+        draw.line((mx, my, ex, ey), fill=sleeves, width=18)
+        draw.ellipse((sx - 10, sy - 10, sx + 10, sy + 10), fill=coat_dark)
+        if missing:
+            # Yeng uchi yopiq.
+            draw.ellipse((ex - 12, ey - 10, ex + 12, ey + 12), fill=coat_dark, outline=steel)
+            draw.line((ex - 8, ey + 2, ex + 8, ey + 2), fill=(0, 0, 0, 35), width=2)
+        else:
+            draw.ellipse((ex - 11, ey - 8, ex + 11, ey + 14), fill=skin)
 
-    # Oyoqlar yoki nogironlik belgisi.
+    draw_arm(-1, traits["no_arm"])
+    draw_arm(+1, False)
+
+    # Oyoqlar / protez / nogironlik.
+    pants = (52, 62, 82, 255)
+    shoe = (34, 40, 54, 255)
+    leg_top = body_bottom
     if traits["both_legs"]:
-        draw.ellipse((cx - 74, top + 214, cx + 74, ground + 12), outline=steel, width=8)
-        draw.rectangle((cx - 56, top + 208, cx + 56, top + 232), fill=dark)
+        # Nogironlar aravachasi (soddalashtirilgan, realistik belgilar bilan).
+        draw.rounded_rectangle((cx - 62, leg_top - 6, cx + 62, leg_top + 24), radius=10, fill=(72, 86, 108, 255), outline=steel)
+        draw.line((cx - 72, leg_top + 10, cx - 72, ground), fill=steel, width=6)
+        draw.line((cx + 72, leg_top + 10, cx + 72, ground), fill=steel, width=6)
+        draw.ellipse((cx - 96, ground - 34, cx - 36, ground + 26), outline=steel, width=7)
+        draw.ellipse((cx + 36, ground - 34, cx + 96, ground + 26), outline=steel, width=7)
+        draw.ellipse((cx - 76, ground - 14, cx - 56, ground + 6), outline=(120, 140, 170, 255), width=3)
+        draw.ellipse((cx + 56, ground - 14, cx + 76, ground + 6), outline=(120, 140, 170, 255), width=3)
     elif traits["no_leg"]:
-        draw.line((cx + 28, top + 216, cx + 34, ground), fill=dark, width=19)
-        # Hassa (qo'shimcha tayanch).
-        draw.line((cx - 62, top + 156, cx - 62, ground), fill=(198, 156, 92, 255), width=7)
-        draw.line((cx - 62, top + 174, cx - 34, top + 174), fill=(198, 156, 92, 255), width=7)
+        # Bitta oyoq + hassa.
+        draw.line((cx + 24, leg_top, cx + 30, ground - 10), fill=pants, width=22)
+        draw.rounded_rectangle((cx + 16, ground - 12, cx + 58, ground + 4), radius=6, fill=shoe)
+        draw.line((cx - 68, top + 150, cx - 50, ground + 2), fill=(176, 132, 78, 255), width=8)
+        draw.line((cx - 54, ground + 2, cx - 78, ground + 2), fill=(120, 92, 60, 255), width=6)
+        draw.line((cx - 54, ground + 2, cx - 40, ground + 2), fill=(120, 92, 60, 255), width=6)
+        draw.rounded_rectangle((cx - 80, top + 176, cx - 34, top + 186), radius=4, fill=(130, 98, 66, 255))
+        # Bo'sh oyoq joyi aniq ko'rinsin.
+        draw.text((cx - 132, ground - 34), "Ø" , font=_font(28, True), fill=(255, 120, 120, 210))
     else:
-        draw.line((cx - 28, top + 216, cx - 34, ground), fill=dark, width=19)
-        draw.line((cx + 28, top + 216, cx + 34, ground), fill=dark, width=19)
-        draw.line((cx - 48, ground, cx - 22, ground), fill=(24, 32, 46, 255), width=8)
-        draw.line((cx + 22, ground, cx + 48, ground), fill=(24, 32, 46, 255), width=8)
+        for side in (-1, 1):
+            x = cx + side * 24
+            x2 = cx + side * 30
+            draw.line((x, leg_top, x2, ground - 10), fill=pants, width=22)
+            draw.rounded_rectangle((x2 - 26 if side == -1 else x2 - 2, ground - 12, x2 + 2 if side == -1 else x2 + 26, ground + 4), radius=6, fill=shoe)
 
-    # Kasbga xos belgilar.
+    # Kasbga xos kiyim/jihoz.
     role = traits["role"]
     if role == "soldier":
-        draw.rectangle((cx - 58, top + 128, cx - 24, top + 138), fill=gold)
-        draw.rectangle((cx + 24, top + 128, cx + 58, top + 138), fill=gold)
-        draw.line((cx + 30, top + 146, cx + 140, top + 196), fill=(40, 46, 52, 255), width=9)
-        draw.polygon(
-            [(cx + 122, top + 190), (cx + 152, top + 190), (cx + 142, top + 208)],
-            fill=(92, 66, 42, 255),
-        )
+        draw.rounded_rectangle((cx - 44, top + 20, cx + 44, top + 48), radius=6, fill=(74, 92, 58, 255), outline=(120, 140, 100, 255))
+        draw.rectangle((cx - 6, top + 26, cx + 6, top + 44), fill=(96, 118, 76, 255))
+        draw.rectangle((cx - 66, body_top + 18, cx - 22, body_top + 30), fill=gold)
+        draw.rectangle((cx + 22, body_top + 18, cx + 66, body_top + 30), fill=gold)
+        # qurol (ko'rgazmali)
+        draw.line((cx + 92, body_top + 34, cx + 168, body_top + 92), fill=(52, 58, 66, 255), width=10)
+        draw.rounded_rectangle((cx + 132, body_top + 78, cx + 170, body_top + 100), radius=4, fill=(92, 70, 52, 255))
     elif role == "gardener":
-        # Ketmon: qo'ldan yergacha dasta va keng tig'.
-        draw.line((cx + 88, top + 206, cx + 148, ground - 6), fill=(154, 106, 60, 255), width=8)
-        draw.line((cx + 128, ground - 6, cx + 172, ground - 6), fill=steel, width=10)
-        draw.polygon(
-            [(cx + 134, ground - 6), (cx + 150, ground - 20), (cx + 166, ground - 6)],
-            fill=steel,
-        )
+        draw.pieslice((cx - 58, top + 10, cx + 58, top + 92), 180, 360, fill=(186, 146, 86, 255), outline=(130, 96, 54, 255))
+        draw.rectangle((cx - 72, top + 52, cx + 72, top + 64), fill=(170, 126, 72, 255))
+        # ketmon
+        draw.line((cx + 92, top + 206, cx + 150, ground - 8), fill=(146, 98, 56, 255), width=9)
+        draw.polygon([(cx + 132, ground - 10), (cx + 174, ground - 10), (cx + 160, ground + 18), (cx + 124, ground + 8)], fill=steel)
     elif role == "doctor":
-        draw.rectangle((cx - 8, top + 154, cx + 8, top + 190), fill=(220, 72, 72, 255))
-        draw.rectangle((cx - 21, top + 167, cx + 21, top + 177), fill=(220, 72, 72, 255))
+        draw.rectangle((cx - 10, body_top + 34, cx + 10, body_top + 78), fill=(220, 72, 72, 255))
+        draw.rectangle((cx - 28, body_top + 52, cx + 28, body_top + 62), fill=(220, 72, 72, 255))
+        draw.line((cx + 86, body_top + 96, cx + 132, body_top + 142), fill=(180, 190, 204, 255), width=5)
+        draw.ellipse((cx + 126, body_top + 136, cx + 150, body_top + 160), outline=(180, 190, 204, 255), width=4)
     elif role == "chef":
-        draw.ellipse((cx - 40, top + 18, cx + 40, top + 60), fill=(248, 250, 255, 255))
-        draw.rounded_rectangle((cx - 32, top + 44, cx + 32, top + 62), radius=8, fill=(248, 250, 255, 255))
+        draw.ellipse((cx - 44, top + 8, cx + 44, top + 54), fill=(248, 250, 255, 255), outline=(210, 220, 232, 255))
+        draw.rounded_rectangle((cx - 34, top + 42, cx + 34, top + 64), radius=8, fill=(248, 250, 255, 255), outline=(210, 220, 232, 255))
+        draw.rounded_rectangle((cx + 102, body_top + 118, cx + 150, body_top + 146), radius=6, fill=(170, 180, 196, 255))
     elif role in ("builder", "firefighter", "police"):
         helmet = (236, 176, 52, 255) if role == "builder" else (
-            (198, 58, 50, 255) if role == "firefighter" else (38, 62, 112, 255)
+            (198, 58, 50, 255) if role == "firefighter" else (44, 68, 120, 255)
         )
-        draw.pieslice((cx - 40, top + 24, cx + 40, top + 92), 180, 360, fill=helmet)
-        draw.line((cx - 46, top + 68, cx + 46, top + 68), fill=helmet, width=8)
+        draw.pieslice((cx - 44, top + 18, cx + 44, top + 96), 180, 360, fill=helmet, outline=(240, 240, 245, 180))
+        draw.rectangle((cx - 54, top + 60, cx + 54, top + 72), fill=helmet)
+        if role == "builder":
+            draw.rounded_rectangle((cx + 110, body_top + 110, cx + 156, body_top + 140), radius=5, fill=(120, 128, 140, 255))
         if role == "police":
-            draw.rectangle((cx + 30, top + 142, cx + 44, top + 156), fill=gold)
+            draw.ellipse((cx - 8, body_top + 36, cx + 8, body_top + 52), fill=gold)
+        if role == "firefighter":
+            draw.line((cx - 66, body_top + 56, cx + 66, body_top + 56), fill=(255, 220, 120, 255), width=4)
+
+    # Nogironlik belgisi (qo'l yo'q bo'lsa) aniq ko'rsatkich.
+    if traits["no_arm"]:
+        draw.text((WIDTH - MARGIN - 78, body_top + 120), "Ø" , font=_font(28, True), fill=(255, 120, 120, 210))
 
     label = _portrait_labels(traits, lang)
     label_font = _fit_font(draw, label, WIDTH - 2 * MARGIN - 52, 23, 15, True)
-    draw.text((MARGIN + 26, bottom - 38), label, font=label_font, fill=gold)
+    draw.rounded_rectangle((MARGIN + 18, bottom - 46, WIDTH - MARGIN - 18, bottom - 12), radius=10, fill=(16, 24, 44, 190), outline=(70, 92, 130, 160))
+    draw.text((MARGIN + 28, bottom - 40), label, font=label_font, fill=gold)
 
 
 def render_card(

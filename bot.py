@@ -7,9 +7,10 @@ import html
 import os
 import random
 import secrets
+import time
 from collections import Counter
 
-from aiogram import Bot, Dispatcher, F
+from aiogram import BaseMiddleware, Bot, Dispatcher, F
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ChatMemberStatus, ParseMode
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
@@ -112,33 +113,50 @@ async def notify_host_change(chat_id: int, game: dict, uid: int) -> None:
 
 
 async def can_control(chat_id: int, game: dict, uid: int) -> bool:
-    """Boshqaruv faqat yaratuvchida. Yaratuvchi ketgan bo'lsa — navbatdagiga o'tadi."""
+    """Boshqaruv yaratuvchida, lekin u ketgan/chiqib qolgan bo'lsa tirik o'yinchi oladi."""
     creator = game.get("creator")
     if creator is None or creator == uid:
         return True
 
-    if uid not in game["players"] and uid not in alive_ids(game):
+    # Guruhda umuman ishtirok etmagan odam boshqara olmaydi.
+    if uid not in game["players"]:
         return False
 
     alive = alive_ids(game)
-    if creator not in game["players"] or creator in game["eliminated"] or creator not in alive:
+    # O'yin boshlangan bo'lsa, faqat tirik o'yinchi boshqaruvni oladi.
+    if game.get("started") and not game.get("finished") and uid not in alive:
+        return False
+
+    # Yaratuvchi o'yinda yo'q/chiqarilgan yoki guruhni tark etgan bo'lsa — topshiramiz.
+    creator_missing = (
+        creator not in game["players"]
+        or creator in game.get("eliminated", {})
+        or (alive and creator not in alive)
+    )
+    if not creator_missing:
+        getter = getattr(bot, "get_chat_member", None)
+        if getter is not None:
+            try:
+                member = await getter(chat_id, creator)
+                creator_missing = member.status in (
+                    ChatMemberStatus.LEFT,
+                    ChatMemberStatus.KICKED,
+                )
+            except (TelegramBadRequest, TelegramForbiddenError):
+                # Statusni tekshirib bo'lmadi (masalan, bot admin emas) —
+                # tirik o'yinchiga tiklash imkonini beramiz.
+                creator_missing = True
+
+    if creator_missing:
         game["creator"] = uid
         await notify_host_change(chat_id, game, uid)
         return True
 
-    # Yaratuvchi guruhdan chiqib ketgan bo'lsa ham boshqaruvni topshiramiz.
-    getter = getattr(bot, "get_chat_member", None)
-    if getter is not None:
-        try:
-            member = await getter(chat_id, creator)
-            if member.status in (ChatMemberStatus.LEFT, ChatMemberStatus.KICKED):
-                game["creator"] = uid
-                await notify_host_change(chat_id, game, uid)
-                return True
-        except (TelegramBadRequest, TelegramForbiddenError):
-            pass
-
-    return False
+    # Yaratuvchi guruhda ko'rinsa ham, o'yin qotib qolmasligi uchun:
+    # istalgan tirik o'yinchi (yoki lobbydagi ishtirokchi) boshqaruvni olishi mumkin.
+    game["creator"] = uid
+    await notify_host_change(chat_id, game, uid)
+    return True
 
 
 def bot_url(start_payload: str | None = None) -> str:
@@ -607,16 +625,16 @@ async def cmd_newgame(message: Message) -> None:
 
     lang = group_lang(message.chat.id)
     existing = games.get(message.chat.id)
-    if existing and existing["started"] and not existing["finished"]:
-        await message.answer(t(lang, "game_already_running"))
-        return
-    if (
-        existing
-        and not existing["finished"]
-        and not await can_control(message.chat.id, existing, message.from_user.id)
-    ):
-        await message.answer(t(lang, "only_creator"))
-        return
+    if existing and not existing["finished"]:
+        # Yaratuvchi chiqib qolgan bo'lsa, eski o'yin o'z-o'zidan yopiladi.
+        if not await can_control(message.chat.id, existing, message.from_user.id):
+            await message.answer(t(lang, "only_creator"))
+            return
+        if existing["started"]:
+            existing["started"] = False
+            existing["finished"] = True
+            existing["voting"] = None
+            await message.answer(t(lang, "old_game_closed"))
 
     game = new_game_state(message.chat.id, message.chat.title, message.from_user.id)
     games[message.chat.id] = game
