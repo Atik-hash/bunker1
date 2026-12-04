@@ -101,8 +101,8 @@ TEXTS: dict[str, tuple[str, str]] = {
         "Эта команда работает только в группе.",
     ),
     "group_only_mycard": _bi(
-        "Kartangizni ko'rish uchun botga shaxsiy xabar yuboring: <code>/mycard</code>",
-        "Чтобы посмотреть карту, напишите боту в личку: <code>/mycard</code>",
+        "Kartangizni ko'rish uchun «🤖 Botga o'tish» tugmasini bosing yoki botga shaxsiy xabar yuboring: <code>/mycard</code>",
+        "Чтобы посмотреть карту, нажмите «🤖 Перейти в бота» или напишите боту в личку: <code>/mycard</code>",
     ),
     "game_already_running": _bi(
         "⚠️ Bu guruhda o'yin davom etmoqda.\nYangi o'yin uchun avval <code>/endgame</code> yuboring.",
@@ -253,6 +253,10 @@ TEXTS: dict[str, tuple[str, str]] = {
         "🃏 <b>{name}</b>ning to'liq kartasi",
         "🃏 Полная карта игрока <b>{name}</b>",
     ),
+    "choose_reveal": _bi(
+        "👇 <b>Qaysi xususiyatni ochmoqchisiz?</b> Ochilganlari belgilangan va tugmalarda yo'q.",
+        "👇 <b>Какое качество хотите открыть?</b> Уже открытые отмечены и убраны из кнопок.",
+    ),
     "card_not_yours": _bi(
         "Siz hozircha faol o'yinda emassiz.\nGuruhda <code>/newgame</code> oching va «Qo'shilish» tugmasini bosing.",
         "Вы пока не участвуете в активной игре.\nОткройте <code>/newgame</code> в группе и нажмите «Присоединиться».",
@@ -395,9 +399,33 @@ TEXTS: dict[str, tuple[str, str]] = {
         "⛔ Bu amalni faqat o'yin yaratuvchisi bajarishi mumkin.",
         "⛔ Это действие может выполнить только создатель игры.",
     ),
+    "host_changed": _bi(
+        "👤 Yaratuvchi o'yinni tark etgani uchun boshqaruv endi <b>{name}</b> ga tegishli.",
+        "👤 Создатель покинул игру — управление теперь у <b>{name}</b>.",
+    ),
     "vote_result_line": _bi(
         "• {name} — <b>{count}</b> ovoz",
         "• {name} — <b>{count}</b> голос(ов)",
+    ),
+    "vote_skip_result_line": _bi(
+        "• O'tkazib yuborganlar — <b>{count}</b>",
+        "• Пропустили голосование — <b>{count}</b>",
+    ),
+    "vote_tie_skip": _bi(
+        "🤝 <b>TENGLEK!</b>\n\n"
+        "Ovoz olganlar bilan o'tkazib yuborganlar soni teng: <b>{skipped}</b> = <b>{top_votes}</b>.\n\n"
+        "{results}\n\n"
+        "Hech kim chiqarilmaydi — barcha tirik o'yinchilar qayta ovoz beradi.",
+        "🤝 <b>НИЧЬЯ!</b>\n\n"
+        "Число голосов равно числу пропустивших: <b>{skipped}</b> = <b>{top_votes}</b>.\n\n"
+        "{results}\n\n"
+        "Никто не исключается — все живые игроки голосуют заново.",
+    ),
+    "vote_tie_again": _bi(
+        "🤝 <b>QAYTA TENGLEK!</b>\n\n"
+        "Hech kim chiqarilmaydi, keyingi raund boshlanadi.\n\n{results}",
+        "🤝 <b>СНОВА НИЧЬЯ!</b>\n\n"
+        "Никто не исключается, начинается следующий раунд.\n\n{results}",
     ),
     "vote_tie": _bi(
         "🤝 <b>TENGLEK!</b>\n\n{tied} bir xil ovoz oldi.\n\n{results}\n\n"

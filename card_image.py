@@ -12,19 +12,26 @@ from data import CARD_FIELD_KEYS, CARD_LABELS, bunker_rows, tr
 
 WIDTH = 1080
 HEIGHT = 1500
+CARD_HEIGHT = 1840
 MARGIN = 50
+PORTRAIT_TOP = 224
+PORTRAIT_BOTTOM = 520
+FIELDS_TOP = 548
 
-FONT_DIR = Path(__file__).resolve().parent / "fonts"
+BASE_DIR = Path(__file__).resolve().parent
+FONT_DIR = BASE_DIR / "fonts"
 FONT_REGULAR = Path(r"C:\Windows\Fonts\arial.ttf")
 FONT_BOLD = Path(r"C:\Windows\Fonts\arialbd.ttf")
 FONT_REGULAR_FALLBACKS = [
     FONT_DIR / "DejaVuSans.ttf",
+    BASE_DIR / "DejaVuSans.ttf",
     Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
     Path(r"C:\Windows\Fonts\segoeui.ttf"),
     Path(r"C:\Windows\Fonts\calibri.ttf"),
 ]
 FONT_BOLD_FALLBACKS = [
     FONT_DIR / "DejaVuSans-Bold.ttf",
+    BASE_DIR / "DejaVuSans-Bold.ttf",
     Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
     Path(r"C:\Windows\Fonts\segoeuib.ttf"),
     Path(r"C:\Windows\Fonts\calibrib.ttf"),
@@ -50,13 +57,13 @@ def _font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
         return ImageFont.load_default()
 
 
-def _gradient_background() -> Image.Image:
-    image = Image.new("RGBA", (WIDTH, HEIGHT), "#080d1a")
+def _gradient_background(height: int = HEIGHT) -> Image.Image:
+    image = Image.new("RGBA", (WIDTH, height), "#080d1a")
     draw = ImageDraw.Draw(image)
     top = (10, 17, 38)
     bottom = (4, 7, 17)
-    for y in range(HEIGHT):
-        ratio = y / max(1, HEIGHT - 1)
+    for y in range(height):
+        ratio = y / max(1, height - 1)
         color = tuple(int(top[i] + (bottom[i] - top[i]) * ratio) for i in range(3))
         draw.line([(0, y), (WIDTH, y)], fill=color + (255,))
 
@@ -69,7 +76,7 @@ def _gradient_background() -> Image.Image:
     for x, y, r in dots:
         draw.ellipse((x - r, y - r, x + r, y + r), fill=(255, 209, 102, 90))
 
-    overlay = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
+    overlay = Image.new("RGBA", (WIDTH, height), (0, 0, 0, 0))
     od = ImageDraw.Draw(overlay)
     od.ellipse((-220, -260, 470, 430), fill=(255, 184, 77, 22))
     od.ellipse((760, 1180, 1320, 1720), fill=(70, 190, 255, 22))
@@ -114,6 +121,199 @@ def _wrap_lines(
     return lines
 
 
+def _both_languages(value) -> str:
+    """Kartaning ikki tilidagi matnini birlashtirib, kalit so'zlarni topish uchun ishlatadi."""
+    return f"{tr(value, 'uz')} {tr(value, 'ru')}".lower()
+
+
+def _card_traits(card: dict) -> dict:
+    gender = _both_languages(card.get("age_gender", ""))
+    health = _both_languages(card.get("health", ""))
+    profession = _both_languages(card.get("profession", ""))
+
+    female = "ayol" in gender or "женщин" in gender
+    no_leg = any(
+        word in health
+        for word in (
+            "oyog'i yo'q", "oyog’i yo'q", "nogiron", "shol",
+            "ноги нет", "хром", "травма ноги",
+        )
+    )
+    no_arm = any(
+        word in health
+        for word in (
+            "qo'li yo'q", "qo’li yo'q", "qoli yo'q", "руки нет", "травма руки",
+        )
+    )
+    both_legs = "ikkala oyog'i" in health or "обеих ног" in health
+
+    if "askar" in profession or "воен" in profession:
+        role = "soldier"
+    elif "bog'bon" in profession or "bog’bon" in profession or "садовник" in profession:
+        role = "gardener"
+    elif any(word in profession for word in ("shifokor", "hamshira", "врач", "медсестра")):
+        role = "doctor"
+    elif any(word in profession for word in ("oshpaz", "novvoy", "кондитер", "повар", "пекарь")):
+        role = "chef"
+    elif any(word in profession for word in ("quruvchi", "me'mor", "строитель", "архитектор")):
+        role = "builder"
+    elif any(word in profession for word in ("o't o'chiruvchi", "пожарный")):
+        role = "firefighter"
+    elif any(word in profession for word in ("politsiyachi", "qo'riqchi", "полицейский", "охранник")):
+        role = "police"
+    else:
+        role = "civil"
+
+    return {
+        "female": female,
+        "no_leg": no_leg,
+        "no_arm": no_arm,
+        "both_legs": both_legs,
+        "role": role,
+    }
+
+
+def _portrait_labels(traits: dict, lang: str) -> str:
+    if lang == "ru":
+        parts = ["ЖЕНЩИНА" if traits["female"] else "МУЖЧИНА"]
+        roles = {
+            "soldier": "ВОЕННЫЙ", "gardener": "САДОВНИК", "doctor": "ВРАЧ",
+            "chef": "ПОВАР", "builder": "СТРОИТЕЛЬ", "firefighter": "ПОЖАРНЫЙ",
+            "police": "ПОЛИЦЕЙСКИЙ", "civil": "ГРАЖДАНСКИЙ",
+        }
+        parts.append(roles[traits["role"]])
+        if traits["no_leg"]:
+            parts.append("ОБЕ БЕЗ НОГ" if traits["both_legs"] else "БЕЗ НОГИ")
+        if traits["no_arm"]:
+            parts.append("БЕЗ РУКИ")
+    else:
+        parts = ["AYOL" if traits["female"] else "ERKAK"]
+        roles = {
+            "soldier": "ASKAR", "gardener": "BOG'BON", "doctor": "SHIFOKOR",
+            "chef": "OSHPAZ", "builder": "QURUVCHI", "firefighter": "O'T O'CHIRUVCHI",
+            "police": "POLITSIYACHI", "civil": "FUQARO",
+        }
+        parts.append(roles[traits["role"]])
+        if traits["no_leg"]:
+            parts.append("IKKALA OYOG'I YO'Q" if traits["both_legs"] else "BITTA OYOG'I YO'Q")
+        if traits["no_arm"]:
+            parts.append("BITTA QOLI YO'Q")
+    return "  •  ".join(parts)
+
+
+def _draw_person(draw: ImageDraw.ImageDraw, card: dict, lang: str) -> None:
+    """Kartaga qarab jins, nogironlik va kasbni aks ettiruvchi oddiy portret chizadi."""
+    traits = _card_traits(card)
+    cx = WIDTH // 2
+    top = PORTRAIT_TOP
+    bottom = PORTRAIT_BOTTOM
+    ground = bottom - 40
+
+    skin = (232, 186, 148, 255)
+    hair = (58, 42, 38, 255)
+    dark = (31, 44, 64, 255)
+    steel = (168, 183, 205, 255)
+    gold = (255, 209, 102, 255)
+
+    role_colors = {
+        "soldier": ((82, 104, 66, 255), (54, 72, 44, 255)),
+        "gardener": ((96, 132, 78, 255), (62, 92, 52, 255)),
+        "doctor": ((228, 238, 248, 255), (190, 205, 222, 255)),
+        "chef": ((238, 240, 246, 255), (198, 206, 220, 255)),
+        "builder": ((224, 166, 62, 255), (176, 122, 38, 255)),
+        "firefighter": ((178, 62, 54, 255), (128, 40, 34, 255)),
+        "police": ((58, 86, 142, 255), (38, 60, 104, 255)),
+        "civil": ((88, 106, 146, 255), (58, 74, 108, 255)),
+    }
+    coat, sleeves = role_colors[traits["role"]]
+
+    # Orqa fon: yumaloq yorug'lik va yer chizig'i.
+    draw.ellipse((cx - 150, top + 20, cx + 150, bottom - 22), fill=(70, 190, 255, 18))
+    draw.line((MARGIN + 30, ground, WIDTH - MARGIN - 30, ground), fill=(120, 140, 170, 110), width=3)
+
+    # Soch va bosh.
+    if traits["female"]:
+        draw.ellipse((cx - 46, top + 32, cx + 46, top + 130), fill=hair)
+        draw.rounded_rectangle((cx - 46, top + 78, cx - 26, top + 132), radius=9, fill=hair)
+        draw.rounded_rectangle((cx + 26, top + 78, cx + 46, top + 132), radius=9, fill=hair)
+    else:
+        draw.rounded_rectangle((cx - 37, top + 30, cx + 37, top + 72), radius=14, fill=hair)
+    draw.ellipse((cx - 33, top + 46, cx + 33, top + 112), fill=skin, outline=(173, 128, 96, 255), width=2)
+    draw.ellipse((cx - 14, top + 72, cx - 9, top + 77), fill=dark)
+    draw.ellipse((cx + 9, top + 72, cx + 14, top + 77), fill=dark)
+    draw.line((cx - 9, top + 94, cx + 9, top + 94), fill=(150, 92, 82, 255), width=2)
+
+    # Bo'yin va kiyim.
+    draw.rectangle((cx - 11, top + 108, cx + 11, top + 130), fill=skin)
+    shape = [
+        (cx - 60, top + 126),
+        (cx + 60, top + 126),
+        (cx + 68 if not traits["female"] else cx + 52, top + 222),
+        (cx - 68 if not traits["female"] else cx - 52, top + 222),
+    ]
+    draw.polygon(shape, fill=coat, outline=steel)
+
+    # Qo'llar: yo'q bo'lsa faqat qisqa yeng, bor bo'lsa asbob ushlaydi.
+    arm_end_left = top + 160 if traits["no_arm"] else top + 204
+    draw.line((cx - 54, top + 142, cx - 84, arm_end_left), fill=sleeves, width=17)
+    if not traits["no_arm"]:
+        draw.ellipse((cx - 94, arm_end_left - 8, cx - 74, arm_end_left + 12), fill=skin)
+    draw.line((cx + 54, top + 142, cx + 86, top + 204), fill=sleeves, width=17)
+    draw.ellipse((cx + 76, top + 196, cx + 96, top + 216), fill=skin)
+
+    # Oyoqlar yoki nogironlik belgisi.
+    if traits["both_legs"]:
+        draw.ellipse((cx - 74, top + 214, cx + 74, ground + 12), outline=steel, width=8)
+        draw.rectangle((cx - 56, top + 208, cx + 56, top + 232), fill=dark)
+    elif traits["no_leg"]:
+        draw.line((cx + 28, top + 216, cx + 34, ground), fill=dark, width=19)
+        # Hassa (qo'shimcha tayanch).
+        draw.line((cx - 62, top + 156, cx - 62, ground), fill=(198, 156, 92, 255), width=7)
+        draw.line((cx - 62, top + 174, cx - 34, top + 174), fill=(198, 156, 92, 255), width=7)
+    else:
+        draw.line((cx - 28, top + 216, cx - 34, ground), fill=dark, width=19)
+        draw.line((cx + 28, top + 216, cx + 34, ground), fill=dark, width=19)
+        draw.line((cx - 48, ground, cx - 22, ground), fill=(24, 32, 46, 255), width=8)
+        draw.line((cx + 22, ground, cx + 48, ground), fill=(24, 32, 46, 255), width=8)
+
+    # Kasbga xos belgilar.
+    role = traits["role"]
+    if role == "soldier":
+        draw.rectangle((cx - 58, top + 128, cx - 24, top + 138), fill=gold)
+        draw.rectangle((cx + 24, top + 128, cx + 58, top + 138), fill=gold)
+        draw.line((cx + 30, top + 146, cx + 140, top + 196), fill=(40, 46, 52, 255), width=9)
+        draw.polygon(
+            [(cx + 122, top + 190), (cx + 152, top + 190), (cx + 142, top + 208)],
+            fill=(92, 66, 42, 255),
+        )
+    elif role == "gardener":
+        # Ketmon: qo'ldan yergacha dasta va keng tig'.
+        draw.line((cx + 88, top + 206, cx + 148, ground - 6), fill=(154, 106, 60, 255), width=8)
+        draw.line((cx + 128, ground - 6, cx + 172, ground - 6), fill=steel, width=10)
+        draw.polygon(
+            [(cx + 134, ground - 6), (cx + 150, ground - 20), (cx + 166, ground - 6)],
+            fill=steel,
+        )
+    elif role == "doctor":
+        draw.rectangle((cx - 8, top + 154, cx + 8, top + 190), fill=(220, 72, 72, 255))
+        draw.rectangle((cx - 21, top + 167, cx + 21, top + 177), fill=(220, 72, 72, 255))
+    elif role == "chef":
+        draw.ellipse((cx - 40, top + 18, cx + 40, top + 60), fill=(248, 250, 255, 255))
+        draw.rounded_rectangle((cx - 32, top + 44, cx + 32, top + 62), radius=8, fill=(248, 250, 255, 255))
+    elif role in ("builder", "firefighter", "police"):
+        helmet = (236, 176, 52, 255) if role == "builder" else (
+            (198, 58, 50, 255) if role == "firefighter" else (38, 62, 112, 255)
+        )
+        draw.pieslice((cx - 40, top + 24, cx + 40, top + 92), 180, 360, fill=helmet)
+        draw.line((cx - 46, top + 68, cx + 46, top + 68), fill=helmet, width=8)
+        if role == "police":
+            draw.rectangle((cx + 30, top + 142, cx + 44, top + 156), fill=gold)
+
+    label = _portrait_labels(traits, lang)
+    label_font = _fit_font(draw, label, WIDTH - 2 * MARGIN - 52, 23, 15, True)
+    draw.text((MARGIN + 26, bottom - 38), label, font=label_font, fill=gold)
+
+
 def render_card(
     card: dict,
     player_name: str,
@@ -122,7 +322,7 @@ def render_card(
     round_no: int | None = None,
 ) -> io.BytesIO:
     """Kartani PNG sifatida qaytaradi (BytesIO)."""
-    image = _gradient_background()
+    image = _gradient_background(CARD_HEIGHT)
     draw = ImageDraw.Draw(image)
 
     gold = (255, 209, 102, 255)
@@ -158,7 +358,23 @@ def render_card(
 
     draw.line((MARGIN, 205, WIDTH - MARGIN, 205), fill=(255, 255, 255, 35), width=2)
 
-    y = 230
+    # Karta egasining portreti: jins, sog'liq va kasb kartaga mos chiziladi.
+    draw.rounded_rectangle(
+        (MARGIN, PORTRAIT_TOP, WIDTH - MARGIN, PORTRAIT_BOTTOM),
+        radius=22,
+        fill=(11, 18, 34, 225),
+        outline=(64, 86, 128, 170),
+        width=2,
+    )
+    draw.text(
+        (MARGIN + 26, PORTRAIT_TOP + 12),
+        "KARTA EGASI" if lang != "ru" else "ВЛАДЕЛЕЦ КАРТЫ",
+        font=_font(19, True),
+        fill=gold,
+    )
+    _draw_person(draw, card, lang)
+
+    y = FIELDS_TOP
     row_height = 113
     inner_width = WIDTH - 2 * MARGIN - 56
     for key in CARD_FIELD_KEYS:
@@ -197,7 +413,7 @@ def render_card(
         y += row_height
 
     # Pastki qism.
-    footer_y = HEIGHT - 82
+    footer_y = CARD_HEIGHT - 82
     draw.line(
         (MARGIN, footer_y - 14, WIDTH - MARGIN, footer_y - 14),
         fill=(255, 255, 255, 35),

@@ -11,7 +11,7 @@ from collections import Counter
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.client.default import DefaultBotProperties
-from aiogram.enums import ParseMode
+from aiogram.enums import ChatMemberStatus, ParseMode
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from aiogram.filters import Command
 from aiogram.types import (
@@ -102,12 +102,58 @@ def callback_lang(call: CallbackQuery) -> str:
     return "uz"
 
 
-def bot_url() -> str:
-    return f"https://t.me/{BOT_USERNAME}" if BOT_USERNAME else "https://t.me"
+async def notify_host_change(chat_id: int, game: dict, uid: int) -> None:
+    """Boshqaruvchi almashganda guruhga xabar beradi."""
+    name = esc(game["players"].get(uid, str(uid)))
+    try:
+        await bot.send_message(chat_id, t(group_lang(chat_id), "host_changed", name=name))
+    except (TelegramBadRequest, TelegramForbiddenError):
+        pass
 
 
-def open_bot_button(lang: str) -> InlineKeyboardButton:
-    return InlineKeyboardButton(text=t(lang, "open_bot_button"), url=bot_url())
+async def can_control(chat_id: int, game: dict, uid: int) -> bool:
+    """Boshqaruv faqat yaratuvchida. Yaratuvchi ketgan bo'lsa — navbatdagiga o'tadi."""
+    creator = game.get("creator")
+    if creator is None or creator == uid:
+        return True
+
+    if uid not in game["players"] and uid not in alive_ids(game):
+        return False
+
+    alive = alive_ids(game)
+    if creator not in game["players"] or creator in game["eliminated"] or creator not in alive:
+        game["creator"] = uid
+        await notify_host_change(chat_id, game, uid)
+        return True
+
+    # Yaratuvchi guruhdan chiqib ketgan bo'lsa ham boshqaruvni topshiramiz.
+    getter = getattr(bot, "get_chat_member", None)
+    if getter is not None:
+        try:
+            member = await getter(chat_id, creator)
+            if member.status in (ChatMemberStatus.LEFT, ChatMemberStatus.KICKED):
+                game["creator"] = uid
+                await notify_host_change(chat_id, game, uid)
+                return True
+        except (TelegramBadRequest, TelegramForbiddenError):
+            pass
+
+    return False
+
+
+def bot_url(start_payload: str | None = None) -> str:
+    if not BOT_USERNAME:
+        return "https://t.me"
+    url = f"https://t.me/{BOT_USERNAME}"
+    if start_payload:
+        url += f"?start={start_payload}"
+    return url
+
+
+def open_bot_button(lang: str, chat_id: int | None = None) -> InlineKeyboardButton:
+    """Guruhdan botga o'tish: kartani ko'rsatish uchun guruh ID'sini uzatadi."""
+    payload = f"card_{chat_id}" if chat_id is not None else None
+    return InlineKeyboardButton(text=t(lang, "open_bot_button"), url=bot_url(payload))
 
 
 def new_game_state(chat_id: int, title: str | None, creator: int | None = None) -> dict:
@@ -154,7 +200,7 @@ def join_keyboard(chat_id: int, game: dict, lang: str) -> InlineKeyboardMarkup:
                     callback_data=f"join:{chat_id}:{game['token']}",
                 )
             ],
-            [open_bot_button(lang)],
+            [open_bot_button(lang, chat_id)],
         ]
     )
 
@@ -170,7 +216,7 @@ def action_keyboard(chat_id: int, game: dict, lang: str) -> InlineKeyboardMarkup
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [vote_start_button(chat_id, game, lang)],
-            [open_bot_button(lang)],
+            [open_bot_button(lang, chat_id)],
         ]
     )
 
@@ -389,11 +435,11 @@ async def send_card_private(chat_id: int, game: dict, uid: int, lang: str | None
         image,
         caption=t(lang, "card_image_caption", name=esc(name)),
     )
-    await bot.send_message(
-        chat_id,
-        card_text(game, uid, lang),
-        reply_markup=card_keyboard(game.get("chat_id") or chat_id, game, uid, lang),
-    )
+    keyboard = card_keyboard(game.get("chat_id") or chat_id, game, uid, lang)
+    text = card_text(game, uid, lang)
+    if keyboard is not None:
+        text += "\n\n" + t(lang, "choose_reveal")
+    await bot.send_message(chat_id, text, reply_markup=keyboard)
 
 
 async def send_full_card(
@@ -426,6 +472,33 @@ def edit_kwargs(**kwargs) -> dict:
 
 # ---------------------------------------------------------------- START / TIL
 
+async def open_card_from_deeplink(message: Message, chat_id: int, lang: str) -> None:
+    """«Botga o'tish» tugmasi bosilganda kartani va ochish tugmalarini yuboradi."""
+    uid = message.from_user.id
+    game = games.get(chat_id)
+    if not game or uid not in game["players"] or not game["started"]:
+        await message.answer(t(lang, "card_not_yours"))
+        return
+
+    lang = langs.card_lang(uid, chat_id)
+    title = esc(game["title"])
+
+    if uid in game["eliminated"]:
+        await message.answer(t(lang, "card_eliminated", title=title))
+        await send_full_card(uid, game, uid, lang)
+        return
+
+    if game["finished"]:
+        await message.answer(t(lang, "card_game_finished", title=title))
+        await send_full_card(uid, game, uid, lang)
+        return
+
+    try:
+        await send_card_private(uid, game, uid, lang)
+    except (TelegramForbiddenError, TelegramBadRequest):
+        await message.answer(t(lang, "card_send_failed"))
+
+
 @dp.message(Command("start"))
 async def cmd_start(message: Message) -> None:
     lang = (
@@ -434,6 +507,16 @@ async def cmd_start(message: Message) -> None:
         else group_lang(message.chat.id)
     )
     if message.chat.type == "private":
+        parts = (message.text or "").split(maxsplit=1)
+        payload = parts[1].strip() if len(parts) > 1 else ""
+        if payload.startswith("card_"):
+            try:
+                chat_id = int(payload[len("card_") :])
+            except ValueError:
+                chat_id = None
+            if chat_id is not None:
+                await open_card_from_deeplink(message, chat_id, lang)
+                return
         await message.answer(t(lang, "start_private"))
     else:
         await message.answer(t(lang, "start_group"))
@@ -530,7 +613,7 @@ async def cmd_newgame(message: Message) -> None:
     if (
         existing
         and not existing["finished"]
-        and existing.get("creator") not in (None, message.from_user.id)
+        and not await can_control(message.chat.id, existing, message.from_user.id)
     ):
         await message.answer(t(lang, "only_creator"))
         return
@@ -592,7 +675,7 @@ async def cmd_startgame(message: Message) -> None:
     if not game:
         await message.answer(t(lang, "no_game"))
         return
-    if game.get("creator") not in (None, message.from_user.id):
+    if not await can_control(chat_id, game, message.from_user.id):
         await message.answer(t(lang, "only_creator"))
         return
     if game["finished"]:
@@ -969,6 +1052,60 @@ async def finish_game(chat_id: int, game: dict) -> None:
     )
 
 
+async def show_voting_result(chat_id: int, voting: dict, text: str) -> None:
+    """Ovoz berish xabarini natija matni bilan almashtiradi."""
+    try:
+        await bot.edit_message_text(
+            text,
+            chat_id=chat_id,
+            message_id=voting["message_id"],
+            reply_markup=None,
+            **edit_kwargs(),
+        )
+    except TelegramBadRequest:
+        await bot.send_message(chat_id, text)
+
+
+async def advance_round(
+    chat_id: int,
+    game: dict,
+    voting: dict,
+    notice_text: str,
+    show_notice: bool = True,
+) -> None:
+    """Hech kim chiqarilmaydi: natija e'lon qilinib, keyingi raund boshlanadi."""
+    lang = group_lang(chat_id)
+    game["voting"] = None
+    if show_notice:
+        await show_voting_result(chat_id, voting, notice_text)
+
+    alive = alive_ids(game)
+    if len(alive) <= game["places"]:
+        await finish_game(chat_id, game)
+        return
+
+    game["round"] += 1
+    game["reveal_counts"] = {}
+    await bot.send_message(
+        chat_id,
+        round_text(game, lang),
+        reply_markup=action_keyboard(chat_id, game, lang),
+    )
+    for uid in alive:
+        try:
+            await bot.send_message(
+                uid,
+                t(
+                    langs.card_lang(uid, chat_id),
+                    "round_private",
+                    title=esc(game["title"]),
+                    round=game["round"],
+                ),
+            )
+        except (TelegramForbiddenError, TelegramBadRequest):
+            pass
+
+
 async def finalize_voting(chat_id: int) -> None:
     game = games.get(chat_id)
     if not game or not game.get("voting"):
@@ -982,7 +1119,8 @@ async def finalize_voting(chat_id: int) -> None:
     counts = Counter(voting["votes"].values())
     max_votes = max(counts.values())
     top = [uid for uid in voting["candidates"] if counts.get(uid, 0) == max_votes]
-    results = "\n".join(
+    skipped = len(voting.get("skips", ()))
+    result_lines = [
         t(
             lang,
             "vote_result_line",
@@ -990,30 +1128,46 @@ async def finalize_voting(chat_id: int) -> None:
             count=counts.get(uid, 0),
         )
         for uid in voting["candidates"]
-    )
+    ]
+    if skipped:
+        result_lines.append(t(lang, "vote_skip_result_line", count=skipped))
+    results = "\n".join(result_lines)
 
-    if len(top) > 1 and not voting["runoff"]:
-        tied = ", ".join(esc(game["players"][uid]) for uid in top)
-        tie_text = t(lang, "vote_tie", tied=tied, results=results)
-        try:
-            await bot.edit_message_text(
-                tie_text,
-                chat_id=chat_id,
-                message_id=voting["message_id"],
-                reply_markup=None,
-                **edit_kwargs(),
+    tied = ", ".join(esc(game["players"][uid]) for uid in top)
+    candidate_tie = len(top) > 1
+    # Ovoz olganlar bilan skip bosilganlar teng bo'lsa ham chiqarish mumkin emas.
+    skip_tie = skipped > 0 and skipped >= max_votes
+
+    if not voting["runoff"] and (candidate_tie or skip_tie):
+        if skip_tie and not candidate_tie:
+            tie_text = t(
+                lang,
+                "vote_tie_skip",
+                tied=tied,
+                results=results,
+                skipped=skipped,
+                top_votes=max_votes,
             )
-        except TelegramBadRequest:
-            await bot.send_message(chat_id, tie_text)
-        await start_voting(chat_id, top, runoff=True, initiator=voting.get("initiator"))
+            revote_candidates = list(voting["candidates"])
+        else:
+            tie_text = t(lang, "vote_tie", tied=tied, results=results)
+            revote_candidates = top
+        await show_voting_result(chat_id, voting, tie_text)
+        await start_voting(
+            chat_id,
+            revote_candidates,
+            runoff=True,
+            initiator=voting.get("initiator"),
+        )
         return
 
-    if len(top) > 1:
-        loser = random.choice(top)
-        tie_note = "\n\n" + t(lang, "vote_tie_random")
-    else:
-        loser = top[0]
-        tie_note = ""
+    if candidate_tie or skip_tie:
+        # Ikkinchi marta ham tenglik: hech kim chiqarilmaydi, navbatdagi raund.
+        await advance_round(chat_id, game, voting, t(lang, "vote_tie_again", results=results))
+        return
+
+    loser = top[0]
+    tie_note = ""
 
     game["voting"] = None
     loser_name = game["players"][loser]
@@ -1026,16 +1180,7 @@ async def finalize_voting(chat_id: int) -> None:
         results=results,
         tie_note=tie_note,
     )
-    try:
-        await bot.edit_message_text(
-            result_text,
-            chat_id=chat_id,
-            message_id=voting["message_id"],
-            reply_markup=None,
-            **edit_kwargs(),
-        )
-    except TelegramBadRequest:
-        await bot.send_message(chat_id, result_text)
+    await show_voting_result(chat_id, voting, result_text)
 
     try:
         await send_full_card(
@@ -1047,77 +1192,17 @@ async def finalize_voting(chat_id: int) -> None:
     except (TelegramBadRequest, TelegramForbiddenError) as exc:
         print(f"Chiqarilgan karta yuborish xatosi: {exc}")
 
-    alive = alive_ids(game)
-    if len(alive) <= game["places"]:
-        await finish_game(chat_id, game)
-        return
-
-    game["round"] += 1
-    game["reveal_counts"] = {}
-    await bot.send_message(
-        chat_id,
-        round_text(game, lang),
-        reply_markup=action_keyboard(chat_id, game, lang),
-    )
-
-    for uid in alive:
-        try:
-            await bot.send_message(
-                uid,
-                t(
-                    langs.card_lang(uid, chat_id),
-                    "round_private",
-                    title=esc(game["title"]),
-                    round=game["round"],
-                ),
-            )
-        except (TelegramForbiddenError, TelegramBadRequest):
-            pass
+    await advance_round(chat_id, game, voting, result_text, show_notice=False)
 
 
 async def advance_after_skip(chat_id: int, game: dict, voting: dict) -> None:
     """Hamma ovoz berishni o'tkazib yuborsa: hech kim chiqmaydi, yangi raund boshlanadi."""
-    lang = group_lang(chat_id)
-    game["voting"] = None
-
-    skipped_text = t(lang, "vote_skipped")
-    try:
-        await bot.edit_message_text(
-            skipped_text,
-            chat_id=chat_id,
-            message_id=voting["message_id"],
-            reply_markup=None,
-            **edit_kwargs(),
-        )
-    except TelegramBadRequest:
-        await bot.send_message(chat_id, skipped_text)
-
-    alive = alive_ids(game)
-    if len(alive) <= game["places"]:
-        await finish_game(chat_id, game)
-        return
-
-    game["round"] += 1
-    game["reveal_counts"] = {}
-    await bot.send_message(
+    await advance_round(
         chat_id,
-        round_text(game, lang),
-        reply_markup=action_keyboard(chat_id, game, lang),
+        game,
+        voting,
+        t(group_lang(chat_id), "vote_skipped"),
     )
-
-    for uid in alive:
-        try:
-            await bot.send_message(
-                uid,
-                t(
-                    langs.card_lang(uid, chat_id),
-                    "round_private",
-                    title=esc(game["title"]),
-                    round=game["round"],
-                ),
-            )
-        except (TelegramForbiddenError, TelegramBadRequest):
-            pass
 
 
 async def begin_vote(chat_id: int, uid: int) -> bool:
@@ -1168,7 +1253,7 @@ async def cb_start_vote(call: CallbackQuery) -> None:
         if not game["started"] or game["finished"]:
             await call.answer(t(lang, "game_not_active"), show_alert=True)
             return
-        if game.get("creator") not in (None, call.from_user.id):
+        if not await can_control(chat_id, game, call.from_user.id):
             await call.answer(t(lang, "only_creator"), show_alert=True)
             return
         if game["round"] != round_no:
@@ -1203,7 +1288,7 @@ async def cmd_vote(message: Message) -> None:
     if not game or not game["started"] or game["finished"]:
         await message.answer(t(lang, "game_not_active"))
         return
-    if game.get("creator") not in (None, message.from_user.id):
+    if not await can_control(chat_id, game, message.from_user.id):
         await message.answer(t(lang, "only_creator"))
         return
     if game.get("voting"):
@@ -1288,7 +1373,7 @@ async def cb_voteend(call: CallbackQuery) -> None:
         if not game or game["finished"]:
             await call.answer(t(lang, "game_not_active"), show_alert=True)
             return
-        if game.get("creator") not in (None, call.from_user.id):
+        if not await can_control(chat_id, game, call.from_user.id):
             await call.answer(t(lang, "only_creator"), show_alert=True)
             return
         voting = game.get("voting")
@@ -1417,7 +1502,7 @@ async def cmd_endgame(message: Message) -> None:
     if not game:
         await message.answer(t(lang, "no_game_end"))
         return
-    if game.get("creator") not in (None, message.from_user.id):
+    if not await can_control(message.chat.id, game, message.from_user.id):
         await message.answer(t(lang, "only_creator"))
         return
 
